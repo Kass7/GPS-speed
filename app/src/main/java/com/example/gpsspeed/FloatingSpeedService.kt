@@ -1,5 +1,6 @@
 package com.example.gpsspeed
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -21,7 +22,6 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.app.NotificationCompat
 
 class FloatingSpeedService : Service() {
 
@@ -77,9 +77,7 @@ class FloatingSpeedService : Service() {
         val channelId = "speed_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                channelId,
-                "速度悬浮窗",
-                NotificationManager.IMPORTANCE_LOW
+                channelId, "速度悬浮窗", NotificationManager.IMPORTANCE_LOW
             )
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                 .createNotificationChannel(channel)
@@ -89,13 +87,18 @@ class FloatingSpeedService : Service() {
             action = ACTION_STOP
         }
         val stopPending = PendingIntent.getService(
-            this,
-            0,
-            stopIntent,
+            this, 0, stopIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val notification = NotificationCompat.Builder(this, channelId)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        val notification = builder
             .setContentTitle("GPS 速度悬浮窗运行中")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
@@ -103,11 +106,7 @@ class FloatingSpeedService : Service() {
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                1,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         } else {
             startForeground(1, notification)
         }
@@ -122,10 +121,7 @@ class FloatingSpeedService : Service() {
 
         val bgColor = Color.parseColor(bgColorHex)
         val bgWithAlpha = Color.argb(
-            bgAlpha,
-            Color.red(bgColor),
-            Color.green(bgColor),
-            Color.blue(bgColor)
+            bgAlpha, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor)
         )
         normalTextColor = Color.parseColor(textColorHex)
 
@@ -133,13 +129,108 @@ class FloatingSpeedService : Service() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(bgWithAlpha)
-            layoutParams = ViewGroup.LayoutParams(
-                dp(sizeDp),
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+            layoutParams = ViewGroup.LayoutParams(dp(sizeDp), ViewGroup.LayoutParams.WRAP_CONTENT)
             setPadding(dp(2), dp(2), dp(2), dp(2))
         }
 
         speedView = TextView(this).apply {
             text = "--"
-            text
+            textSize = textSize
+            setTextColor(normalTextColor)
+            gravity = Gravity.CENTER
+        }
+
+        unitView = TextView(this).apply {
+            text = getUnitLabel()
+            textSize = (textSize * 0.55f).coerceAtLeast(10f)
+            setTextColor(normalTextColor)
+            gravity = Gravity.CENTER
+        }
+
+        speedContainer.addView(speedView)
+        speedContainer.addView(unitView)
+
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+
+        params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = prefs.getInt("x", 100)
+            y = prefs.getInt("y", 200)
+        }
+
+        speedContainer.setOnTouchListener(object : View.OnTouchListener {
+            private var initialX = 0
+            private var initialY = 0
+            private var touchX = 0f
+            private var touchY = 0f
+
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
+                if (prefs.getBoolean("locked", false)) return true
+
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = params.x
+                        initialY = params.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x = initialX + (event.rawX - touchX).toInt()
+                        params.y = initialY + (event.rawY - touchY).toInt()
+                        windowManager.updateViewLayout(speedContainer, params)
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        prefs.edit().putInt("x", params.x).putInt("y", params.y).apply()
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+
+        windowManager.addView(speedContainer, params)
+    }
+
+    private fun startGpsUpdates() {
+        @Suppress("MissingPermission")
+        locationManager.requestLocationUpdates(
+            LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper()
+        )
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        try { locationManager.removeUpdates(locationListener) } catch (_: Exception) {}
+        if (::speedContainer.isInitialized) {
+            try { windowManager.removeView(speedContainer) } catch (_: Exception) {}
+        }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        const val ACTION_STOP = "com.example.gpsspeed.STOP"
+        private const val SPEED_LIMIT_KMH = 60f
+        private val OVERSPEED_COLOR = 0xFFFF1744.toInt()
+    }
+}
