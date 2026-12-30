@@ -136,4 +136,8 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            androi
+            android:layout_marginTop="12dp"
+            android:textSize="12sp"
+            android:text="提示：首次使用需授予精确位置（始终允许）和悬浮窗权限。悬浮窗可拖动，位置会自动记住。锁定开关即时生效。超过 60 km/h 时数字和单位会变红。" />
+    </LinearLayout>
+</ScrollView>
