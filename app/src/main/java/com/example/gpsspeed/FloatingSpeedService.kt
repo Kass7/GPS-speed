@@ -114,7 +114,7 @@ class FloatingSpeedService : Service() {
 
     private fun addFloatingWindow() {
         val sizeDp = prefs.getInt("size_dp", 60)
-        val textSize = prefs.getInt("text_size", 18).toFloat()
+        val textSizeSp = prefs.getInt("text_size", 18).toFloat()
         val bgColorHex = prefs.getString("bg_color", "#222222") ?: "#222222"
         val bgAlpha = prefs.getInt("bg_alpha", 200)
         val textColorHex = prefs.getString("text_color", "#FFFFFF") ?: "#FFFFFF"
@@ -135,14 +135,14 @@ class FloatingSpeedService : Service() {
 
         speedView = TextView(this).apply {
             text = "--"
-            textSize = textSize
+            this.textSize = textSizeSp
             setTextColor(normalTextColor)
             gravity = Gravity.CENTER
         }
 
         unitView = TextView(this).apply {
             text = getUnitLabel()
-            textSize = (textSize * 0.55f).coerceAtLeast(10f)
+            this.textSize = (textSizeSp * 0.55f).coerceAtLeast(10f)
             setTextColor(normalTextColor)
             gravity = Gravity.CENTER
         }
